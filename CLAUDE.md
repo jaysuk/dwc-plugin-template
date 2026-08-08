@@ -405,6 +405,39 @@ jobs:
 ```
 Runs unit + mount tests, then in a second job checks out DWC and runs `verify-build` + `typecheck`.
 
+## Known gotchas
+
+- **`v-model.number` is silently inert on Vuetify components.** Vue's `.number` modifier only works
+  because the *component* reads `modelModifiers`; Vuetify's form components never do. Typing into a
+  `v-model.number="foo"` field does coerce (the underlying native `<input>`'s own `v-model` numbers
+  it), but **clearing the field leaves `foo` as the empty string `""`, not `0` or `NaN`.** The global
+  `isFinite("")` is `true` — it coerces — so a guard written as `if (!isFinite(v)) return` lets an
+  empty field straight through, and `Math.round("")` is a silent `0`. Verified by mounting a
+  `v-text-field` with `v-model.number` and clearing it. Any numeric field feeding a computation with
+  real consequences (a G-code coordinate, an RPM, a tool number) needs an explicit
+  `typeof v === "number" && Number.isFinite(v)` check at the boundary, not a bare `isFinite()`.
+
+- **An element sitting between a `v-if` and its `v-else`/`v-else-if` crashes the Vue compiler
+  outright**, not just a lint warning — the directives must be *immediately* adjacent siblings
+  (whitespace/comments are fine, another element is not). Breaking that produces "Codegen node is
+  missing for element/if/for node. Apply appropriate transforms first." at build time, with no source
+  location and no hint that adjacency is the cause. If a build throws that, look for a stray element
+  (a hidden `<input type="file">`, a helper span) sitting between the two branches.
+
+- **No dynamic `import()`.** The plugin builds as a single IIFE (`formats: ["iife"]` in
+  `build-plugin.js`) — there is no code-splitting and no lazy-loading escape hatch. A dynamic
+  `import()` (even of a path that resolves fine in dev) ships an unresolvable literal specifier in the
+  built bundle and throws only once installed, not in dev. If something needs to be optional or
+  deferred, gate it behind a flag inside a normally-imported module — don't try to defer the import.
+
+- **A third-party npm package needed only for its TYPES should get an ambient `.d.ts`, not
+  `@types/<pkg>`.** `dwc-plugin-typecheck` copies the plugin's `src/` into the target DWC checkout and
+  runs `vue-tsc` there, resolving `node_modules` from *that checkout*, not the plugin's own — so a
+  real npm type-only dependency the checkout doesn't have installed fails typecheck for a reason that
+  has nothing to do with the plugin's own code. A hand-written `declare module "pkg-name" { ... }`
+  file needs no package on disk anywhere, so it resolves identically under `npm test`, `verify-build`,
+  and the copied-checkout `typecheck`.
+
 ## Conventions worth keeping
 
 - Persist lightweight UI state (selections, not captured data) to `localStorage` behind a debounced
@@ -416,5 +449,14 @@ Runs unit + mount tests, then in a second job checks out DWC and runs `verify-bu
   kinematics **and M208 soft limits entirely** — no firmware-side protection. Any plugin sending H2 moves
   must implement its own position/limit safety layer (read `move.axes[].min/max/machinePosition/homed`
   from the object model) rather than assuming RRF will stop it.
+- Before relying on a G/M-code's behaviour, check `Duet3D/wiki-content`
+  (https://github.com/Duet3D/wiki-content — `User_manual/Reference/Gcodes.md` has the full dictionary,
+  one page with `## Mxxx`/`## Gxxx` sections) in addition to reading RRF source. Source shows what a
+  command *does*; the wiki states what it's *for*, which source alone doesn't always make obvious —
+  `M585` ("Probe Tool") reads like a generic "move until triggered" primitive from its firmware
+  implementation, but it unconditionally overwrites the current tool's offset as a side effect,
+  because its real documented purpose is tool-offset calibration. A reference plugin already using a
+  command isn't proof it's the right command for a new job — `G38.2` ("Straight Probe") is the actual
+  side-effect-free primitive for a plain probe-until-triggered move.
 - One page = one focused capability. Prefer a wizard/stepper UI (`v-stepper`) for multi-stage flows over
   a single dense form.
