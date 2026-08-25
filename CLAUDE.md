@@ -65,14 +65,14 @@ major DWC version is installed. Only pin an exact version if you depend on a ver
     "verify-build": "dwc-plugin-verify-build"
   },
   "dependencies": {
-    "dwc-plugin-runtime": "github:jaysuk/dwc-plugin-runtime#v0.8.3"
+    "dwc-plugin-runtime": "^0.8.7"
     // + "chart.js": "^4.4.6" only if you're plotting data
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.4",
     "@vitest/coverage-v8": "^4.1.8",
     "@vue/test-utils": "^2.4.6",
-    "dwc-plugin-test-kit": "github:jaysuk/dwc-plugin-test-kit#v0.2.4",
+    "dwc-plugin-test-kit": "^0.2.6",
     "happy-dom": "^15.11.7",
     "vitest": "^4.1.8",
     "vue": "^3.5.30",
@@ -81,10 +81,13 @@ major DWC version is installed. Only pin an exact version if you depend on a ver
 }
 ```
 
-Both `dwc-plugin-*` deps are installed from GitHub tags, not npm. Bump the `#vX.Y.Z` ref explicitly to
-upgrade — a plain `npm install` keeps the cached ref. `dwc-plugin-runtime` is a real **dependency** (it
-ships *inside* the plugin bundle, has zero runtime deps of its own, and never imports `@/stores/*` — you
-pass it whatever state it needs). `dwc-plugin-test-kit` is **dev-only** and externalised.
+Both `dwc-plugin-*` deps are published to the **npm registry** now — plain semver ranges, a normal
+`npm install`/`npm update` upgrades them like any other dependency. (Earlier plugins in this family
+pinned `github:jaysuk/...#vX.Y.Z` refs because the packages weren't on npm yet; if you see that
+pattern in an older plugin's `package.json`, it predates the npm publish and is safe to switch over.)
+`dwc-plugin-runtime` is a real **dependency** (it ships *inside* the plugin bundle, has zero runtime
+deps of its own, and never imports `@/stores/*` — you pass it whatever state it needs).
+`dwc-plugin-test-kit` is **dev-only** and externalised.
 
 ## File layout
 
@@ -397,13 +400,22 @@ installed" before a release. `npm test` does **not** need `DWC_DIR`.
 ```yaml
 # .github/workflows/ci.yml
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   test:
-    uses: jaysuk/dwc-plugin-test-kit/.github/workflows/dwc-plugin-ci.yml@main
-    # with: { dwc-ref: next }   # optional: pin to a DWC branch/tag other than the default
+    uses: jaysuk/dwc-plugin-test-kit/.github/workflows/dwc-plugin-ci.yml@v0.2.6
+    with:
+      dwc-ref: v3.7-dev
+      kit-ref: v0.2.6
 ```
-Runs unit + mount tests, then in a second job checks out DWC and runs `verify-build` + `typecheck`.
+Pin both `@v0.2.6` (the workflow ref) and `kit-ref: v0.2.6` (what it installs) to a real tag, matching
+the `dwc-plugin-test-kit` version in `package.json` — every plugin in this family does this, not
+`@main`, so a test-kit change can't silently break CI on an unrelated plugin the day it merges. Bump
+both together when you deliberately upgrade the kit. Runs unit + mount tests, then in a second job
+checks out DWC and runs `verify-build` + `typecheck`.
 
 ## Known gotchas
 
